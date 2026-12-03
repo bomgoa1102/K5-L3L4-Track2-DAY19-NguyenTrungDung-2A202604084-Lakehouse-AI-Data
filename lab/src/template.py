@@ -44,8 +44,11 @@ def build_run_manifest(
     """TODO 1: Construct the reproducibility contract JSON object pinning
     snapshot_id alongside model_id, dimension, prompt_version, and index_version.
     """
-    _ = (run_id, table_name, snapshot_id, model_id, dimension, prompt_version, index_version)
-    return {}
+    return {
+        "run_id": run_id, "table": table_name, "snapshot_id": snapshot_id,
+        "model_id": model_id, "dimension": dimension,
+        "prompt_version": prompt_version, "index_version": index_version,
+    }
 
 
 def run_time_travel_proof(warehouse_dir: Optional[Path] = None) -> Dict[str, Any]:
@@ -72,16 +75,27 @@ def run_time_travel_proof(warehouse_dir: Optional[Path] = None) -> Dict[str, Any
         - historical_chunk_hashes: List[str]
         - read_did_not_rollback: bool
     """
-    _ = warehouse_dir
+    base = Path(warehouse_dir) if warehouse_dir is not None else Path(tempfile.mkdtemp())
+    table = LocalIcebergCatalog(base).create_table("logix.policy_chunks")
+    v1 = json.loads((RAW_DATA_DIR / "logix_corpus_v1.json").read_text(encoding="utf-8"))
+    v2 = json.loads((RAW_DATA_DIR / "logix_corpus_v2_update.json").read_text(encoding="utf-8"))
+    for chunk in v1 + v2:
+        chunk["chunk_hash"] = compute_chunk_hash(chunk["text"])
+    snap_v1, _ = table.append_rows(v1)
+    manifest_path = base / "run_manifest.json"
+    manifest_path.write_text(json.dumps(build_run_manifest("run-001", "logix.policy_chunks", snap_v1), indent=2), encoding="utf-8")
+    snap_v2 = table.replace_rows_by_key(v2)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    historical = table.read_rows(snapshot_id=manifest["snapshot_id"])
+    latest = table.read_rows()
+    current = table.current_snapshot_id
     return {
-        "manifest_path": "",
-        "snap_v1": 0,
-        "snap_v2": 0,
-        "current_snapshot_after_time_travel": -1,
-        "historical_cod_text": "",
-        "latest_cod_text": "",
-        "historical_chunk_hashes": [],
-        "read_did_not_rollback": False,
+        "manifest_path": str(manifest_path), "snap_v1": snap_v1, "snap_v2": snap_v2,
+        "current_snapshot_after_time_travel": current,
+        "historical_cod_text": next(r["text"] for r in historical if r["chunk_id"] == "CHUNK-COD-01A"),
+        "latest_cod_text": next(r["text"] for r in latest if r["chunk_id"] == "CHUNK-COD-01A"),
+        "historical_chunk_hashes": [r["chunk_hash"] for r in historical],
+        "read_did_not_rollback": current == snap_v2,
     }
 
 
