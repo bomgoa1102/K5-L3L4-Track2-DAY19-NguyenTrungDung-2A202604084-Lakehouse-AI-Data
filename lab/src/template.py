@@ -112,12 +112,24 @@ def run_direct_vs_catalog_drill(warehouse_dir: Optional[Path] = None) -> Dict[st
         - catalog_count_after_write: int
         - catalog_snapshot_advanced: bool
     """
-    _ = warehouse_dir
+    base = Path(warehouse_dir) if warehouse_dir is not None else Path(tempfile.mkdtemp())
+    table = LocalIcebergCatalog(base).create_table("logix.policy_chunks")
+    rows = json.loads((RAW_DATA_DIR / "logix_corpus_v1.json").read_text(encoding="utf-8"))
+    snapshot, _ = table.append_rows(rows)
+    reader = DirectPathTableReader(table.metadata_path)
+    direct_count = len(reader.read_rows())
+    extra = json.loads((RAW_DATA_DIR / "logix_recalled_chunk.json").read_text(encoding="utf-8"))
+    try:
+        reader.write_rows(extra)
+    except PermissionError:
+        blocked = True
+    else:
+        blocked = False
+    next_snapshot, _ = table.append_rows(extra)
     return {
-        "direct_read_count": 0,
-        "direct_write_blocked": False,
-        "catalog_count_after_write": 0,
-        "catalog_snapshot_advanced": False,
+        "direct_read_count": direct_count, "direct_write_blocked": blocked,
+        "catalog_count_after_write": len(table.read_rows()),
+        "catalog_snapshot_advanced": next_snapshot > snapshot,
     }
 
 
