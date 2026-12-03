@@ -4,8 +4,8 @@
 
 ## 1. Thông tin
 
-- Họ và tên:
-- MSSV:
+- Họ và tên: Nguyễn Trung Dũng
+- MSSV: 2A202604084
 - Lớp:
 - Repo bài nộp:
 - Commit được nộp:
